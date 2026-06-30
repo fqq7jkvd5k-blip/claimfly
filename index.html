@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ClaimFly — Up to €600 for delayed or cancelled flights</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        ink:   { DEFAULT: '#0f2138', 50:'#f3f6fa',100:'#e4eaf2',200:'#c3d0e0',300:'#8ba6c2' },
+        navy:  { 700:'#14304f', 800:'#0f2138', 900:'#0a1828', 950:'#071120' },
+        leaf:  { 400:'#52c08a', 500:'#3aa776', 600:'#2f8f63' },
+      },
+      fontFamily: {
+        display: ['Sora','Inter','sans-serif'],
+        body: ['Inter','-apple-system','sans-serif'],
+        mono: ['"JetBrains Mono"','ui-monospace','monospace'],
+      },
+    },
+  },
+};
+</script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap');
+  *{box-sizing:border-box}
+  html,body,#root{margin:0;padding:0;min-height:100vh}
+  body{font-family:'Inter',-apple-system,sans-serif;background:#eef2f7}
+  .font-display{font-family:'Sora',sans-serif}
+  .font-mono{font-family:'JetBrains Mono',monospace}
+  canvas{touch-action:none}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+  .animate-fade{animation:fadeUp .4s cubic-bezier(.16,1,.3,1) forwards}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .spin{animation:spin .7s linear infinite}
+  @keyframes glowPulse{0%,100%{box-shadow:0 0 0 0 rgba(58,167,118,.45)}50%{box-shadow:0 0 0 8px rgba(58,167,118,0)}}
+  .glow{animation:glowPulse 2.2s ease infinite}
+  .dotgrid{background-image:radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px);background-size:22px 22px}
+  ::-webkit-scrollbar{width:7px;height:7px}
+  ::-webkit-scrollbar-thumb{background:#c3d0e0;border-radius:4px}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+// ════════════════════════ SUPABASE CONFIG ════════════════════════
+const SUPABASE_URL = 'https://epqxhmtqgggmyclbhval.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVwcXhobXRxZ2dnbXljbGJodmFsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI4MDcyNDcsImV4cCI6MjA5ODM4MzI0N30.zk7Es0FDsfbYO6Hw0r1ARD_SRu3YoGm0wzEnzPa73VA';
+const TABLE = 'claims';
+
+// ════════════════════════ DATA ════════════════════════
+const AIRPORT_DB = [
+  { iata:'TLV', city:'Tel Aviv', country:'Israel', flag:'🇮🇱', name:'Ben Gurion International' },
+  { iata:'LHR', city:'London', country:'UK', flag:'🇬🇧', name:'Heathrow Airport' },
+  { iata:'CDG', city:'Paris', country:'France', flag:'🇫🇷', name:'Charles de Gaulle' },
+  { iata:'JFK', city:'New York', country:'USA', flag:'🇺🇸', name:'John F. Kennedy Intl' },
+  { iata:'DXB', city:'Dubai', country:'UAE', flag:'🇦🇪', name:'Dubai International' },
+  { iata:'AMS', city:'Amsterdam', country:'Netherlands', flag:'🇳🇱', name:'Schiphol Airport' },
+  { iata:'FRA', city:'Frankfurt', country:'Germany', flag:'🇩🇪', name:'Frankfurt Airport' },
+  { iata:'MAD', city:'Madrid', country:'Spain', flag:'🇪🇸', name:'Adolfo Suárez Barajas' },
+  { iata:'BCN', city:'Barcelona', country:'Spain', flag:'🇪🇸', name:'El Prat Airport' },
+  { iata:'FCO', city:'Rome', country:'Italy', flag:'🇮🇹', name:'Fiumicino Airport' },
+  { iata:'MUC', city:'Munich', country:'Germany', flag:'🇩🇪', name:'Munich Airport' },
+  { iata:'BRU', city:'Brussels', country:'Belgium', flag:'🇧🇪', name:'Brussels Airport' },
+  { iata:'VIE', city:'Vienna', country:'Austria', flag:'🇦🇹', name:'Vienna Intl' },
+  { iata:'ZRH', city:'Zurich', country:'Switzerland', flag:'🇨🇭', name:'Zurich Airport' },
+  { iata:'LGW', city:'London', country:'UK', flag:'🇬🇧', name:'Gatwick Airport' },
+  { iata:'MAN', city:'Manchester', country:'UK', flag:'🇬🇧', name:'Manchester Airport' },
+  { iata:'DUB', city:'Dublin', country:'Ireland', flag:'🇮🇪', name:'Dublin Airport' },
+  { iata:'CPH', city:'Copenhagen', country:'Denmark', flag:'🇩🇰', name:'Kastrup Airport' },
+  { iata:'ARN', city:'Stockholm', country:'Sweden', flag:'🇸🇪', name:'Arlanda Airport' },
+  { iata:'HEL', city:'Helsinki', country:'Finland', flag:'🇫🇮', name:'Helsinki Airport' },
+  { iata:'LIS', city:'Lisbon', country:'Portugal', flag:'🇵🇹', name:'Humberto Delgado' },
+  { iata:'ATH', city:'Athens', country:'Greece', flag:'🇬🇷', name:'Eleftherios Venizelos' },
+  { iata:'IST', city:'Istanbul', country:'Turkey', flag:'🇹🇷', name:'Istanbul Airport' },
+  { iata:'DOH', city:'Doha', country:'Qatar', flag:'🇶🇦', name:'Hamad Intl Airport' },
+  { iata:'AUH', city:'Abu Dhabi', country:'UAE', flag:'🇦🇪', name:'Abu Dhabi Intl' },
+  { iata:'SIN', city:'Singapore', country:'Singapore', flag:'🇸🇬', name:'Changi Airport' },
+  { iata:'HKG', city:'Hong Kong', country:'HK', flag:'🇭🇰', name:'Hong Kong Intl' },
+  { iata:'NRT', city:'Tokyo', country:'Japan', flag:'🇯🇵', name:'Narita Intl' },
+  { iata:'LAX', city:'Los Angeles', country:'USA', flag:'🇺🇸', name:'Los Angeles Intl' },
+  { iata:'ORD', city:'Chicago', country:'USA', flag:'🇺🇸', name:"O'Hare Intl" },
+  { iata:'MIA', city:'Miami', country:'USA', flag:'🇺🇸', name:'Miami Intl' },
+  { iata:'SFO', city:'San Francisco', country:'USA', flag:'🇺🇸', name:'San Francisco Intl' },
+  { iata:'YYZ', city:'Toronto', country:'Canada', flag:'🇨🇦', name:'Pearson Intl' },
+  { iata:'SYD', city:'Sydney', country:'Australia', flag:'🇦🇺', name:'Kingsford Smith' },
+  { iata:'GRU', city:'São Paulo', country:'Brazil', flag:'🇧🇷', name:'Guarulhos Intl' },
+  { iata:'JNB', city:'Johannesburg', country:'S.Africa', flag:'🇿🇦', name:'O.R. Tambo Intl' },
+  { iata:'CAI', city:'Cairo', country:'Egypt', flag:'🇪🇬', name:'Cairo Intl' },
+  { iata:'DEL', city:'New Delhi', country:'India', flag:'🇮🇳', name:'Indira Gandhi Intl' },
+  { iata:'BOM', city:'Mumbai', country:'India', flag:'🇮🇳', name:'Chhatrapati Shivaji' },
+  { iata:'ICN', city:'Seoul', country:'South Korea', flag:'🇰🇷', name:'Incheon Intl' },
+];
+const QUICK_PICKS = ['TLV','LHR','CDG','JFK','DXB'];
+
+const AIRLINE_MAP = {
+  LY:{name:'El Al Israel Airlines',country:'Israel',iata:'LY'},
+  BA:{name:'British Airways',country:'United Kingdom',iata:'BA'},
+  LH:{name:'Lufthansa',country:'Germany',iata:'LH'},
+  AF:{name:'Air France',country:'France',iata:'AF'},
+  KL:{name:'KLM Royal Dutch Airlines',country:'Netherlands',iata:'KL'},
+  FR:{name:'Ryanair',country:'Ireland',iata:'FR'},
+  U2:{name:'easyJet',country:'UK',iata:'U2'},
+  EK:{name:'Emirates',country:'UAE',iata:'EK'},
+  QR:{name:'Qatar Airways',country:'Qatar',iata:'QR'},
+  AA:{name:'American Airlines',country:'United States',iata:'AA'},
+  DL:{name:'Delta Air Lines',country:'United States',iata:'DL'},
+  UA:{name:'United Airlines',country:'United States',iata:'UA'},
+  IB:{name:'Iberia',country:'Spain',iata:'IB'},
+  TK:{name:'Turkish Airlines',country:'Turkey',iata:'TK'},
+  AZ:{name:'ITA Airways',country:'Italy',iata:'AZ'},
+  SK:{name:'Scandinavian Airlines',country:'Scandinavia',iata:'SK'},
+  W6:{name:'Wizz Air',country:'Hungary',iata:'W6'},
+  LX:{name:'Swiss International',country:'Switzerland',iata:'LX'},
+  OS:{name:'Austrian Airlines',country:'Austria',iata:'OS'},
+  SQ:{name:'Singapore Airlines',country:'Singapore',iata:'SQ'},
+  CX:{name:'Cathay Pacific',country:'Hong Kong',iata:'CX'},
+  NH:{name:'All Nippon Airways',country:'Japan',iata:'NH'},
+};
+const detectAirline = fn => { if(!fn||fn.length<2) return null; return AIRLINE_MAP[fn.toUpperCase().slice(0,2)]||null; };
+const searchAirports = q => { if(!q) return []; const u=q.toUpperCase(); return AIRPORT_DB.filter(a=>a.iata.startsWith(u)||a.city.toUpperCase().includes(u)||a.country.toUpperCase().includes(u)||a.name.toUpperCase().includes(u)).slice(0,7); };
+const getAirport = i => AIRPORT_DB.find(a=>a.iata===i);
+
+const CABINS = ['Economy','Premium Economy','Business','First'];
+
+// ════════════════════════ ICONS ════════════════════════
+const I = {
+  check:    p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5"/></svg>,
+  search:   p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>,
+  x:        p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>,
+  arrowR:   p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>,
+  arrowL:   p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>,
+  plane:    p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>,
+  bag:      p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v5M14 11v5"/></svg>,
+  seat:     p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 11V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6M5 11h11a2 2 0 0 1 2 2v3M5 11a2 2 0 0 0-2 2v6h2v-2h12v2h2M9 11h7"/></svg>,
+  cal:      p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>,
+  pin:      p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>,
+  user:     p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>,
+  mail:     p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>,
+  phone:    p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>,
+  hash:     p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>,
+  shield:   p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>,
+  scale:    p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v18M5 7h14M5 7l-3 7h6l-3-7zM19 7l-3 7h6l-3-7zM7 21h10"/></svg>,
+  clock:    p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>,
+  euro:     p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 6.5A5 5 0 1 0 15 17M4 10h7M4 14h7"/></svg>,
+  info:     p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>,
+  send:     p => <svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>,
+  spin:     p => <svg {...p} className={(p.className||'')+' spin'} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>,
+};
+
+// ════════════════════════ STEPPER ════════════════════════
+const STEPS = ['What happened','Flight details','Your details','Authorise'];
+const Stepper = ({ current }) => (
+  <div className="rounded-2xl bg-gradient-to-br from-navy-800 via-navy-900 to-navy-950 px-5 py-5 dotgrid">
+    <div className="flex items-center">
+      {STEPS.map((label,i)=>{
+        const n=i+1, done=n<current, active=n===current;
+        return (
+          <React.Fragment key={label}>
+            <div className="flex flex-col items-center flex-shrink-0">
+              <div className={'w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-300 '+
+                (done?'bg-leaf-500 text-white'
+                 :active?'bg-leaf-500 text-white glow'
+                 :'bg-white/10 text-white/40 ring-1 ring-white/10')}>
+                {done? <I.check className="w-4 h-4"/> : n}
+              </div>
+            </div>
+            {i<STEPS.length-1 && (
+              <div className="flex-1 h-0.5 mx-2 rounded-full bg-white/10 overflow-hidden">
+                <div className={'h-full rounded-full bg-leaf-500 transition-all duration-500 '+(done?'w-full':'w-0')}/>
+              </div>
+            )}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  </div>
+);
+
+// ════════════════════════ SHARED FIELD BITS ════════════════════════
+const Label = ({ icon, children }) => (
+  <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-ink/55 mb-2">
+    {icon && <span className="text-ink/40">{icon}</span>}{children}
+  </label>
+);
+const Err = ({ msg }) => msg ? (
+  <p className="flex items-center gap-1.5 text-xs text-red-500 mt-2 font-medium"><I.info className="w-3.5 h-3.5"/>{msg}</p>
+) : null;
+const fieldBox = "flex items-center bg-white border border-ink-200 rounded-xl shadow-sm px-4 h-14 transition-all duration-200 focus-within:ring-4 focus-within:ring-leaf-500/15 focus-within:border-leaf-500";
+const rawInput = "w-full h-full bg-transparent border-0 outline-none text-ink text-[15px] font-medium placeholder-ink/30";
+
+// ════════════════════════ AIRPORT SELECTOR ════════════════════════
+const AirportSelector = ({ value, onChange, placeholder }) => {
+  const [query,setQuery]=useState(''); const [open,setOpen]=useState(false);
+  const [results,setResults]=useState([]); const wrap=useRef(null);
+  const ap = value?getAirport(value):null;
+  useEffect(()=>{ setResults(searchAirports(query)); },[query]);
+  useEffect(()=>{ const h=e=>{ if(wrap.current&&!wrap.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown',h); return ()=>document.removeEventListener('mousedown',h); },[]);
+  const pick = i => { onChange(i); setQuery(''); setOpen(false); };
+  return (
+    <div>
+      <div className="grid grid-cols-5 gap-2 mb-2.5">
+        {QUICK_PICKS.map(iata=>{
+          const a=getAirport(iata), sel=value===iata;
+          return (
+            <button key={iata} type="button" onClick={()=>pick(iata)}
+              className={'flex flex-col items-center justify-center py-2.5 rounded-xl border text-center transition-all duration-200 '+
+                (sel?'border-navy-800 bg-navy-800 text-white shadow-md'
+                    :'border-ink-200 bg-white text-ink hover:border-ink-300 hover:shadow-sm')}>
+              <span className="text-sm font-extrabold tracking-wide font-display">{a.iata}</span>
+              <span className={'text-[10px] mt-0.5 '+(sel?'text-white/70':'text-ink/40')}>{a.city}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div ref={wrap} className="relative">
+        {ap && !open ? (
+          <div className="flex items-center gap-2.5 h-14 px-4 rounded-xl border border-navy-800 bg-navy-800/5 shadow-sm">
+            <span className="text-lg">{ap.flag}</span>
+            <span className="text-sm font-extrabold text-navy-800 font-display">{ap.iata}</span>
+            <span className="text-sm text-ink/50 truncate flex-1">{ap.name}</span>
+            <button type="button" onClick={()=>onChange('')} className="text-ink/30 hover:text-ink/70"><I.x className="w-4 h-4"/></button>
+          </div>
+        ) : (
+          <div className={fieldBox}>
+            <span className="text-ink/30 mr-3"><I.search className="w-[18px] h-[18px]"/></span>
+            <input className={rawInput} placeholder={placeholder} value={query}
+              onChange={e=>{setQuery(e.target.value);setOpen(true);}} onFocus={()=>setOpen(true)}/>
+          </div>
+        )}
+        {open && results.length>0 && (
+          <div className="absolute left-0 right-0 top-full mt-2 bg-white border border-ink-200 rounded-xl shadow-xl z-50 overflow-hidden max-h-64 overflow-y-auto animate-fade">
+            {results.map(a=>(
+              <button key={a.iata} type="button" onMouseDown={()=>pick(a.iata)}
+                className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-ink-50 border-b border-ink-50 last:border-0">
+                <span className="text-lg">{a.flag}</span>
+                <span className="text-sm font-extrabold text-navy-800 w-9 font-display">{a.iata}</span>
+                <span className="flex-1 text-sm text-ink truncate">{a.name}</span>
+                <span className="text-xs text-ink/40">{a.city}, {a.country}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ════════════════════════ CATEGORY CARD (step 1) ════════════════════════
+const CategoryCard = ({ icon, emoji, title, desc, selected, onClick }) => (
+  <div onClick={onClick}
+    className={'flex items-center gap-4 p-5 rounded-2xl border-2 cursor-pointer transition-all duration-200 '+
+      (selected?'border-leaf-500 bg-leaf-500/[0.07] shadow-md'
+               :'border-ink-200 bg-white hover:border-ink-300 hover:shadow-sm')}>
+    <div className={'w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0 transition-all '+
+      (selected?'bg-navy-800 text-white':'bg-ink-50 text-ink/50')}>
+      {icon({ className:'w-7 h-7' })}
+    </div>
+    <div className="flex-1 min-w-0">
+      <div className="flex items-center gap-2">
+        <span className="text-lg leading-none">{emoji}</span>
+        <span className="font-display font-bold text-[17px] text-navy-800">{title}</span>
+      </div>
+      <div className="text-sm text-ink/50 mt-1 leading-snug">{desc}</div>
+    </div>
+    <div className={'w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 transition-all '+
+      (selected?'bg-leaf-500 text-white':'border-2 border-ink-200')}>
+      {selected && <I.check className="w-4 h-4"/>}
+    </div>
+  </div>
+);
+
+// ════════════════════════ PILL BUTTON (segmented) ════════════════════════
+const Pill = ({ active, onClick, icon, children }) => (
+  <button type="button" onClick={onClick}
+    className={'flex items-center justify-center gap-2 h-14 rounded-xl border-2 text-[15px] font-semibold transition-all duration-200 '+
+      (active?'border-navy-800 bg-navy-800 text-white shadow-md'
+             :'border-ink-200 bg-white text-ink hover:border-ink-300')}>
+    {icon && <span className={active?'text-white':'text-ink/50'}>{icon}</span>}{children}
+  </button>
+);
+
+// ════════════════════════ AIRLINE BADGE ════════════════════════
+const AirlineBadge = ({ airline }) => airline ? (
+  <div className="inline-flex items-center gap-2 mt-4 pl-3 pr-4 py-2 rounded-full bg-navy-800 animate-fade">
+    <span className="text-leaf-400"><I.shield className="w-4 h-4"/></span>
+    <span className="text-sm font-bold text-white">{airline.name}</span>
+  </div>
+) : null;
+
+// ════════════════════════ SIGNATURE ════════════════════════
+const Signature = ({ onChange }) => {
+  const ref=useRef(null), draw=useRef(false), last=useRef(null);
+  const pos=(e,c)=>{const r=c.getBoundingClientRect();const s=e.touches?e.touches[0]:e;return{x:(s.clientX-r.left)*(c.width/r.width),y:(s.clientY-r.top)*(c.height/r.height)};};
+  const down=e=>{e.preventDefault();draw.current=true;last.current=pos(e,ref.current);};
+  const move=e=>{e.preventDefault();if(!draw.current)return;const c=ref.current,x=c.getContext('2d'),p=pos(e,c);x.beginPath();x.moveTo(last.current.x,last.current.y);x.lineTo(p.x,p.y);x.strokeStyle='#0f2138';x.lineWidth=2.5;x.lineCap='round';x.lineJoin='round';x.stroke();last.current=p;onChange&&onChange(c.toDataURL());};
+  const up=()=>{draw.current=false;};
+  const clr=()=>{const c=ref.current;c.getContext('2d').clearRect(0,0,c.width,c.height);onChange&&onChange(null);};
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-2">
+        <Label>Sign to authorise</Label>
+        <button type="button" onClick={clr} className="text-xs text-ink/40 hover:text-ink/70 underline underline-offset-2 -mt-2">Clear</button>
+      </div>
+      <div className="relative h-32 bg-white border border-ink-200 rounded-xl overflow-hidden shadow-sm">
+        <canvas ref={ref} width={600} height={128} className="w-full h-full cursor-crosshair"
+          onMouseDown={down} onMouseMove={move} onMouseUp={up} onMouseLeave={up}
+          onTouchStart={down} onTouchMove={move} onTouchEnd={up}/>
+        <div className="absolute bottom-8 left-5 right-5 border-b border-dashed border-ink-200 pointer-events-none"/>
+        <div className="absolute bottom-2.5 left-5 text-xs italic text-ink/25 pointer-events-none select-none">Your signature</div>
+      </div>
+    </div>
+  );
+};
+
+// ════════════════════════ LEGAL LETTER ════════════════════════
+const Letter = ({ d }) => {
+  const name=[d.firstName,d.lastName].filter(Boolean).join(' ');
+  const today=new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
+  const fa=d.from?getAirport(d.from):null, ta=d.to?getAirport(d.to):null;
+  const route=fa&&ta?`${fa.city} (${d.from}) to ${ta.city} (${d.to})`:'';
+  const fd=d.flightDate?new Date(d.flightDate).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'';
+  const air=detectAirline(d.flightNumber); const airName=air?air.name:'';
+  const cat=d.category;
+  const body = cat==='baggage' ? 'resulted in baggage that was lost, delayed, or damaged'
+    : cat==='downgrade' ? 'involved a cabin downgrade or a failure in the airline\u2019s duty of care'
+    : 'was delayed, cancelled, or resulted in denied boarding';
+  const reg = cat==='baggage' ? 'the Montreal Convention 1999' : 'Regulation (EC) No 261/2004';
+  const Fill=({t,ph})=> t
+    ? <span className="font-semibold text-navy-800 border-b border-ink-300">{t}</span>
+    : <span className="italic text-ink/35 border-b border-dashed border-ink-300">[{ph}]</span>;
+  return (
+    <div className="bg-white p-6 border border-ink-200 rounded-2xl shadow-sm text-[13px] text-ink leading-relaxed" style={{fontFamily:'Georgia,serif'}}>
+      <div className="flex justify-between items-start pb-4 mb-4 border-b border-ink-100" style={{fontFamily:'Inter,sans-serif'}}>
+        <div>
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-navy-800">ClaimFly Legal Notice</div>
+          <div className="text-xs text-ink/45 mt-0.5">Authorised passenger representative</div>
+        </div>
+        <div className="text-xs text-ink/45">{today}</div>
+      </div>
+      <p className="mb-3">To the Customer Relations Department,</p>
+      <p className="mb-3">This notice is filed on behalf of <Fill t={name} ph="Passenger name"/>, who travelled on
+        flight <Fill t={d.flightNumber} ph="Flight no."/> operated by <Fill t={airName} ph="Airline"/> on <Fill t={fd} ph="Date"/> from <Fill t={route} ph="Route"/>.</p>
+      <p className="mb-3">The journey <span className="font-medium">{body}</span>, entitling the passenger to compensation under <span className="font-semibold">{reg}</span> and applicable passenger-rights law.</p>
+      <p className="mb-4">We require a written response within <span className="font-semibold">14 days</span>. Absent resolution, the matter will be escalated to the competent national enforcement body.</p>
+      <p>Respectfully,<br/><span className="font-semibold">ClaimFly Legal Team</span></p>
+    </div>
+  );
+};
+
+// ════════════════════════ SUCCESS / TIMELINE ════════════════════════
+const Success = ({ claimRef, d }) => {
+  const air=detectAirline(d.flightNumber);
+  const steps=[
+    {t:'Claim received', s:`Ref ${claimRef}`, done:true, when:'Just now'},
+    {t:'Legal notice drafted', s:'Tailored to your case', done:true, when:'Today'},
+    {t:'Filed with airline', s:`Sent to ${air?air.name:'the airline'}`, done:false, when:'Day 3–7'},
+    {t:'Airline must respond', s:'14-day legal window', done:false, when:'Day 7–21'},
+    {t:'Compensation paid', s:'Straight to your account', done:false, when:'~Day 30'},
+  ];
+  return (
+    <div className="animate-fade">
+      <div className="text-center mb-8">
+        <div className="w-16 h-16 rounded-full bg-leaf-500 mx-auto mb-4 flex items-center justify-center text-white shadow-lg shadow-leaf-500/30"><I.check className="w-8 h-8"/></div>
+        <h2 className="font-display text-2xl font-extrabold text-navy-800">Claim submitted</h2>
+        <p className="text-ink/50 text-sm mt-1">We\u2019ll take it from here and keep you posted by email.</p>
+        <div className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-ink-50 border border-ink-200">
+          <span className="text-xs text-ink/50 font-medium">Reference</span>
+          <span className="font-mono font-bold text-navy-800 text-sm">{claimRef}</span>
+        </div>
+      </div>
+      <div className="relative pl-10">
+        <div className="absolute left-[18px] top-2 bottom-2 w-0.5 bg-ink-100"/>
+        <div className="space-y-3">
+          {steps.map((e,i)=>(
+            <div key={i} className="relative">
+              <div className={'absolute -left-10 w-9 h-9 rounded-full border-2 flex items-center justify-center '+(e.done?'border-leaf-500 bg-leaf-500 text-white':'border-ink-200 bg-white')}>
+                {e.done? <I.check className="w-4 h-4"/> : <div className="w-2.5 h-2.5 rounded-full bg-ink-200"/>}
+              </div>
+              <div className={'rounded-xl p-4 border '+(e.done?'border-leaf-500/20 bg-leaf-500/[0.06]':'border-ink-200 bg-white')}>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className={'font-bold text-sm '+(e.done?'text-leaf-600':'text-navy-800')}>{e.t}</div>
+                    <div className="text-xs text-ink/50 mt-0.5">{e.s}</div>
+                  </div>
+                  <span className={'text-xs font-semibold px-2.5 py-1 rounded-md whitespace-nowrap '+(e.done?'bg-leaf-500/15 text-leaf-600':'bg-ink-50 text-ink/50')}>{e.when}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ════════════════════════ HERO (landing) ════════════════════════
+const Hero = ({ onStart }) => (
+  <div className="relative overflow-hidden bg-gradient-to-br from-navy-800 via-navy-900 to-navy-950 dotgrid text-white">
+    <div className="max-w-xl mx-auto px-6 pt-10 pb-12 text-center">
+      <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 ring-1 ring-white/10 text-sm text-white/80 mb-7">
+        <span className="text-leaf-400"><I.shield className="w-4 h-4"/></span>Protected under EU Regulation 261/2004
+      </div>
+      <h1 className="font-display text-[40px] leading-[1.08] font-extrabold tracking-tight">
+        Get up to <span className="text-leaf-400">€600</span> for delayed or cancelled flights.
+      </h1>
+      <p className="text-white/65 text-[17px] mt-5">Check your eligibility in 60 seconds. No win, no fee.</p>
+      <button onClick={onStart}
+        className="mt-7 w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 h-14 rounded-xl bg-leaf-500 hover:bg-leaf-600 text-white font-bold text-[16px] shadow-lg shadow-leaf-500/25 transition-all">
+        Check compensation <I.arrowR className="w-5 h-5"/>
+      </button>
+      <div className="grid grid-cols-3 gap-3 mt-10">
+        {[['€600','Max payout'],['3 yrs','Claim window'],['98%','Win rate']].map(([n,l])=>(
+          <div key={l} className="rounded-2xl bg-white/[0.04] ring-1 ring-white/10 px-3 py-4">
+            <div className="font-display text-2xl font-extrabold">{n}</div>
+            <div className="text-[11px] uppercase tracking-wider text-white/45 mt-1">{l}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+);
+
+// ════════════════════════ APP ════════════════════════
+const App = () => {
+  const [started,setStarted]=useState(false);
+  const [step,setStep]=useState(1);
+  const [done,setDone]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [claimRef,setClaimRef]=useState('');
+  const [err,setErr]=useState({});
+
+  const [category,setCategory]=useState('');       // flight | baggage | downgrade
+  const [from,setFrom]=useState(''); const [to,setTo]=useState('');
+  const [flightNumber,setFlightNumber]=useState(''); const [flightDate,setFlightDate]=useState('');
+  const [cabinBought,setCabinBought]=useState(''); const [cabinFlown,setCabinFlown]=useState('');
+  const [firstName,setFirstName]=useState(''); const [lastName,setLastName]=useState('');
+  const [email,setEmail]=useState(''); const [phone,setPhone]=useState(''); const [pnr,setPnr]=useState('');
+  const [authC,setAuthC]=useState(false); const [gdprC,setGdprC]=useState(false);
+  const [sig,setSig]=useState(null);
+
+  const airline=detectAirline(flightNumber);
+
+  const validate = s => {
+    const e={};
+    if(s===1 && !category) e.category='Choose what happened to continue';
+    if(s===2){
+      if(!from) e.from='Select a departure airport';
+      if(!to) e.to='Select an arrival airport';
+      if(from&&to&&from===to) e.to='Departure and arrival can\u2019t match';
+      if(!flightNumber.trim()) e.flightNumber='Enter your flight number';
+      if(!flightDate) e.flightDate='Enter the flight date';
+      if(category==='downgrade'){
+        if(!cabinBought) e.cabinBought='Select the class you paid for';
+        if(!cabinFlown) e.cabinFlown='Select the class you flew';
+      }
+    }
+    if(s===3){
+      if(!firstName.trim()) e.firstName='Required';
+      if(!lastName.trim()) e.lastName='Required';
+      if(!email.trim()||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) e.email='Enter a valid email';
+      if(!pnr.trim()) e.pnr='Enter your booking reference';
+    }
+    if(s===4){
+      if(!authC) e.authC='Authorisation is required to file';
+      if(!gdprC) e.gdprC='Consent is required to process your data';
+    }
+    return e;
+  };
+  const next=()=>{ const e=validate(step); setErr(e); if(!Object.keys(e).length) setStep(s=>Math.min(s+1,4)); };
+  const back=()=>{ setErr({}); setStep(s=>Math.max(s-1,1)); };
+
+  const submit=async()=>{
+    const e=validate(4); setErr(e); if(Object.keys(e).length) return;
+    setBusy(true);
+    const ref=`CF-${new Date().getFullYear()}-${String(Math.floor(Math.random()*9999999)).padStart(7,'0')}`;
+    // Row mapped to the Supabase `claims` table columns
+    const row={
+      category,
+      full_name: `${firstName.trim()} ${lastName.trim()}`.trim(),
+      email: email.trim(),
+      phone: phone.trim() || null,
+      booking_ref: pnr.trim() || null,
+      flight_number: flightNumber.toUpperCase().trim() || null,
+      flight_date: flightDate || null,
+      airport_from: from || null,
+      airport_to: to || null,
+      airline: airline?.name || null,
+      cabin_bought: cabinBought || null,
+      cabin_flown: cabinFlown || null,
+      status: 'New',
+    };
+    try{
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/${TABLE}`,{
+        method:'POST',
+        headers:{
+          'Content-Type':'application/json',
+          'apikey': SUPABASE_ANON_KEY,
+          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+          'Prefer':'return=minimal',
+        },
+        body: JSON.stringify(row),
+      });
+      if(!res.ok){
+        const msg = await res.text();
+        console.error('[ClaimFly] Supabase insert failed:', res.status, msg);
+        setErr({ submit: 'Something went wrong saving your claim. Please try again.' });
+        setBusy(false);
+        return;
+      }
+    }catch(err){
+      console.error('[ClaimFly] network error:', err.message);
+      setErr({ submit: 'Network error. Please check your connection and try again.' });
+      setBusy(false);
+      return;
+    }
+    setClaimRef(ref); setBusy(false); setDone(true);
+  };
+
+  const d={ firstName,lastName,flightNumber,from,to,flightDate,category,email };
+
+  const Header = (
+    <div className="max-w-xl mx-auto px-6 py-4 flex items-center justify-between">
+      <div className="flex items-center gap-2.5">
+        <div className="w-9 h-9 rounded-xl bg-navy-800 text-white flex items-center justify-center"><I.plane className="w-5 h-5"/></div>
+        <span className="font-display font-extrabold text-[19px] text-navy-800">ClaimFly</span>
+      </div>
+      {!started ? (
+        <button onClick={()=>setStarted(true)} className="px-4 h-10 rounded-xl bg-leaf-500 hover:bg-leaf-600 text-white text-sm font-bold transition-all">Check compensation</button>
+      ) : (
+        <div className="inline-flex items-center gap-1.5 px-3 h-9 rounded-full bg-leaf-500/10 ring-1 ring-leaf-500/20">
+          <span className="w-1.5 h-1.5 rounded-full bg-leaf-500"/>
+          <span className="text-xs font-bold text-leaf-600">No win, no fee</span>
+        </div>
+      )}
+    </div>
+  );
+
+  // Landing
+  if(!started){
+    return (
+      <div className="min-h-screen bg-white">
+        <div className="bg-white border-b border-ink-100">{Header}</div>
+        <Hero onStart={()=>setStarted(true)}/>
+        <div className="max-w-xl mx-auto px-6 py-8 space-y-3">
+          {[
+            { ic:I.scale, t:'Legally compliant', s:'EU 261/2004 claims filed through certified channels.' },
+            { ic:I.clock, t:'Two-minute filing', s:'Answer a few questions — we draft the legal notice.' },
+            { ic:I.euro,  t:'No win, no fee', s:'You only pay if we recover money. 25% success fee.' },
+          ].map((f,i)=>(
+            <div key={i} className="flex items-center gap-4 p-4 rounded-2xl bg-white border border-ink-100 shadow-sm">
+              <div className="w-11 h-11 rounded-xl bg-leaf-500/10 text-leaf-600 flex items-center justify-center flex-shrink-0">{f.ic({className:'w-5 h-5'})}</div>
+              <div><div className="font-display font-bold text-navy-800">{f.t}</div><div className="text-sm text-ink/50 mt-0.5">{f.s}</div></div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Wizard / success
+  return (
+    <div className="min-h-screen bg-[#eef2f7]">
+      <div className="bg-white border-b border-ink-100 sticky top-0 z-40">{Header}</div>
+      <div className="max-w-xl mx-auto px-4 py-6">
+        <div className="bg-white rounded-3xl shadow-xl shadow-ink-200/50 ring-1 ring-ink-100 overflow-hidden">
+          {done ? (
+            <div className="p-6 sm:p-8"><Success claimRef={claimRef} d={d}/></div>
+          ) : (
+            <>
+              <div className="px-6 pt-6 pb-2"><Stepper current={step}/></div>
+              <div className="p-6 sm:p-7">
+
+                {/* STEP 1 — category */}
+                {step===1 && (
+                  <div className="animate-fade space-y-5">
+                    <div>
+                      <h2 className="font-display text-[26px] font-extrabold text-navy-800 leading-tight">What happened?</h2>
+                      <p className="text-sm text-ink/50 mt-1">Pick the category — we draft the matching legal notice. Most claims qualify for €250–€600.</p>
+                    </div>
+                    <div className="space-y-3">
+                      <CategoryCard icon={I.plane} emoji="✈️" title="Flight Disruption" desc="Delays, cancellations or denied boarding"
+                        selected={category==='flight'} onClick={()=>setCategory('flight')}/>
+                      <CategoryCard icon={I.bag} emoji="🧳" title="Baggage Issues" desc="Lost, delayed or damaged luggage"
+                        selected={category==='baggage'} onClick={()=>setCategory('baggage')}/>
+                      <CategoryCard icon={I.seat} emoji="💺" title="Downgrade / Service Fail" desc="Cabin downgrade or missing duty of care"
+                        selected={category==='downgrade'} onClick={()=>setCategory('downgrade')}/>
+                    </div>
+                    <Err msg={err.category}/>
+                  </div>
+                )}
+
+                {/* STEP 2 — flight details */}
+                {step===2 && (
+                  <div className="animate-fade space-y-6">
+                    <div>
+                      <h2 className="font-display text-[26px] font-extrabold text-navy-800 leading-tight">Flight &amp; incident details</h2>
+                      <p className="text-sm text-ink/50 mt-1">Just the facts the law requires.</p>
+                    </div>
+
+                    <div>
+                      <Label icon={<I.plane className="w-4 h-4"/>}>Flight number</Label>
+                      <div className={fieldBox}>
+                        <input className={rawInput+' font-mono tracking-[0.2em] uppercase'} placeholder="LY012"
+                          value={flightNumber} onChange={e=>setFlightNumber(e.target.value.toUpperCase())}/>
+                      </div>
+                      <AirlineBadge airline={airline}/>
+                      <Err msg={err.flightNumber}/>
+                    </div>
+
+                    <div>
+                      <Label icon={<I.cal className="w-4 h-4"/>}>Flight date</Label>
+                      <div className={fieldBox}>
+                        <input type="date" className={rawInput} value={flightDate} onChange={e=>setFlightDate(e.target.value)}/>
+                      </div>
+                      <Err msg={err.flightDate}/>
+                    </div>
+
+                    <div>
+                      <Label icon={<I.pin className="w-4 h-4"/>}>From</Label>
+                      <AirportSelector value={from} onChange={setFrom} placeholder="Search departure airport"/>
+                      <Err msg={err.from}/>
+                    </div>
+                    <div>
+                      <Label icon={<I.pin className="w-4 h-4"/>}>To</Label>
+                      <AirportSelector value={to} onChange={setTo} placeholder="Search arrival airport"/>
+                      <Err msg={err.to}/>
+                    </div>
+
+                    {category==='downgrade' && (
+                      <div className="animate-fade space-y-5">
+                        <div>
+                          <Label>Class purchased</Label>
+                          <div className="grid grid-cols-2 gap-3">
+                            {CABINS.map(c=> <Pill key={c} active={cabinBought===c} onClick={()=>setCabinBought(c)}>{c}</Pill>)}
+                          </div>
+                          <Err msg={err.cabinBought}/>
+                        </div>
+                        <div>
+                          <Label>Class actually received</Label>
+                          <div className="grid grid-cols-2 gap-3">
+                            {CABINS.map(c=> <Pill key={c} active={cabinFlown===c} onClick={()=>setCabinFlown(c)}>{c}</Pill>)}
+                          </div>
+                          <Err msg={err.cabinFlown}/>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex gap-3 p-4 rounded-xl bg-navy-800/[0.04] border border-ink-100">
+                      <span className="text-leaf-600 mt-0.5 flex-shrink-0"><I.info className="w-5 h-5"/></span>
+                      <p className="text-sm text-ink/60 leading-relaxed">
+                        {category==='baggage'
+                          ? <><span className="font-semibold text-navy-800">Up to ~€1,500 per person</span> under the Montreal Convention for lost, delayed or damaged baggage.</>
+                          : <><span className="font-semibold text-navy-800">Up to €600 per person</span> under EU 261/2004 for EU departures, or EU arrivals on an EU carrier.</>}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 3 — your details */}
+                {step===3 && (
+                  <div className="animate-fade space-y-5">
+                    <div>
+                      <h2 className="font-display text-[26px] font-extrabold text-navy-800 leading-tight">Your details</h2>
+                      <p className="text-sm text-ink/50 mt-1">Used to draft the legal notice in your name.</p>
+                    </div>
+                    <div>
+                      <Label icon={<I.user className="w-4 h-4"/>}>Full legal name</Label>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className={fieldBox}><input className={rawInput} placeholder="First" value={firstName} onChange={e=>setFirstName(e.target.value)}/></div>
+                        <div className={fieldBox}><input className={rawInput} placeholder="Last" value={lastName} onChange={e=>setLastName(e.target.value)}/></div>
+                      </div>
+                      {(err.firstName||err.lastName) && <Err msg={err.firstName||err.lastName}/>}
+                    </div>
+                    <div>
+                      <Label icon={<I.mail className="w-4 h-4"/>}>Email</Label>
+                      <div className={fieldBox}><input type="email" className={rawInput} placeholder="you@example.com" value={email} onChange={e=>setEmail(e.target.value)}/></div>
+                      <Err msg={err.email}/>
+                    </div>
+                    <div>
+                      <Label icon={<I.phone className="w-4 h-4"/>}>Phone</Label>
+                      <div className={fieldBox}><input type="tel" className={rawInput} placeholder="+972 50 000 0000" value={phone} onChange={e=>setPhone(e.target.value)}/></div>
+                    </div>
+                    <div>
+                      <Label icon={<I.hash className="w-4 h-4"/>}>Booking reference (PNR)</Label>
+                      <div className={fieldBox}><input className={rawInput+' uppercase'} placeholder="ABC123" value={pnr} onChange={e=>setPnr(e.target.value.toUpperCase())}/></div>
+                      <Err msg={err.pnr}/>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 4 — authorise */}
+                {step===4 && (
+                  <div className="animate-fade space-y-6">
+                    <div>
+                      <h2 className="font-display text-[26px] font-extrabold text-navy-800 leading-tight">Review &amp; authorise</h2>
+                      <p className="text-sm text-ink/50 mt-1">Check the notice we\u2019ll file, then sign below.</p>
+                    </div>
+                    <Letter d={{...d, flightNumber, from, to, flightDate, category}}/>
+                    <Signature onChange={setSig}/>
+                    <div className="space-y-3">
+                      {[
+                        {k:'authC',v:authC,set:setAuthC,e:err.authC,t:'I authorise ClaimFly to act as my representative and file this claim on my behalf.'},
+                        {k:'gdprC',v:gdprC,set:setGdprC,e:err.gdprC,t:'I consent to my personal data being processed to handle this claim (GDPR Art. 6(1)(b)).'},
+                      ].map(c=>(
+                        <div key={c.k} className={'p-4 rounded-xl border-2 transition-all '+(c.v?'border-leaf-500/40 bg-leaf-500/[0.06]':'border-ink-200 bg-white')}>
+                          <div className="flex gap-3 items-start cursor-pointer" onClick={()=>c.set(v=>!v)}>
+                            <div className={'w-5 h-5 rounded flex-shrink-0 mt-0.5 border-2 flex items-center justify-center transition-all '+(c.v?'bg-leaf-500 border-leaf-500 text-white':'border-ink-300 bg-white')}>
+                              {c.v && <I.check className="w-3 h-3"/>}
+                            </div>
+                            <span className="text-sm text-ink/75 leading-relaxed">{c.t}</span>
+                          </div>
+                          {c.e && <p className="flex items-center gap-1.5 text-xs text-red-500 mt-2 ml-8 font-medium"><I.info className="w-3.5 h-3.5"/>{c.e}</p>}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-5 rounded-2xl bg-navy-800 text-white">
+                      <div className="font-bold text-sm">No recovery, no fee</div>
+                      <div className="text-xs text-white/65 mt-1 leading-relaxed">We charge a flat <span className="font-bold text-white">25% success fee</span> only if money is recovered. Otherwise you pay nothing.</div>
+                    </div>
+                    {err.submit && (
+                      <div className="flex items-center gap-2 p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-600 font-medium">
+                        <I.info className="w-5 h-5 flex-shrink-0"/>{err.submit}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* NAV */}
+                <div className={'flex gap-3 mt-7 pt-6 border-t border-ink-100 '+(step===1?'justify-end':'justify-between')}>
+                  {step>1 && (
+                    <button type="button" onClick={back}
+                      className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl border border-ink-200 bg-white text-ink/70 font-semibold text-sm hover:bg-ink-50 transition-all">
+                      <I.arrowL className="w-4 h-4"/> Back
+                    </button>
+                  )}
+                  {step<4 ? (
+                    <button type="button" onClick={next}
+                      className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-bold text-sm shadow-md transition-all">
+                      Continue <I.arrowR className="w-4 h-4"/>
+                    </button>
+                  ) : (
+                    <button type="button" onClick={submit} disabled={busy}
+                      className="inline-flex items-center gap-2 px-8 py-3.5 rounded-xl bg-leaf-500 hover:bg-leaf-600 text-white font-bold text-sm shadow-md shadow-leaf-500/25 transition-all disabled:opacity-70">
+                      {busy ? <><I.spin className="w-4 h-4"/> Submitting…</> : <><I.send className="w-4 h-4"/> Submit claim</>}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {!done && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-5">
+            {[[I.shield,'Encrypted'],[I.scale,'EU261 certified'],[I.check,'98% win rate'],[I.clock,'31-day payout']].map(([ic,t],i)=>(
+              <div key={i} className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-white ring-1 ring-ink-100 text-xs text-ink/60 font-semibold">
+                <span className="text-leaf-600 flex-shrink-0">{ic({className:'w-4 h-4'})}</span><span className="truncate">{t}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
